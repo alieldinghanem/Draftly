@@ -29,31 +29,6 @@ function valid(ops) {
 export default {
   async fetch(req, { DB }) {
     const path = new URL(req.url).pathname;
-    if (path === "/walkthrough.mp4" && files.video) {
-      const data = Uint8Array.from(atob(files.video), (c) => c.charCodeAt(0));
-      const range = req.headers.get("Range")?.match(/^bytes=(\d+)-(\d*)$/);
-      const start = range ? Number(range[1]) : 0;
-      const end = range?.[2]
-        ? Math.min(Number(range[2]), data.length - 1)
-        : data.length - 1;
-      if (start > end)
-        return new Response(null, {
-          status: 416,
-          headers: { "Content-Range": "bytes */" + data.length },
-        });
-      const headers = {
-        "Content-Type": "video/mp4",
-        "Accept-Ranges": "bytes",
-        "Content-Length": String(end - start + 1),
-      };
-      if (range)
-        headers["Content-Range"] =
-          "bytes " + start + "-" + end + "/" + data.length;
-      return new Response(
-        req.method === "HEAD" ? null : data.slice(start, end + 1),
-        { status: range ? 206 : 200, headers },
-      );
-    }
     if (Object.hasOwn(files, path))
       return new Response(files[path], {
         headers: {

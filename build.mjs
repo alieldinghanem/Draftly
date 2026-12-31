@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 const resolve = createRequire(import.meta.url).resolve;
 import { readFileSync as read, appendFileSync } from "node:fs";
@@ -12,8 +11,6 @@ files["/mammoth.js"] = read(
   "node_modules/mammoth/mammoth.browser.min.js",
   "utf8",
 );
-if (existsSync("Draftly-Final.mp4"))
-  files.video = read("Draftly-Final.mp4").toString("base64");
 appendFileSync(
   "dist/server/index.js",
   "\nconst files=" + JSON.stringify(files),

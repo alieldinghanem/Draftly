@@ -308,6 +308,53 @@
         padding: 11px 9px;
       }
     }
+    @page {
+      size: A4;
+      margin: 20mm;
+    }
+    @media print {
+      header,
+      nav,
+      #tools,
+      .ql-toolbar,
+      footer,
+      #warning,
+      dialog,
+      #home,
+      .ql-tooltip {
+        display: none !important;
+      }
+      body,
+      main,
+      #paper,
+      .ql-editor {
+        margin: 0 !important;
+        padding: 0 !important;
+        max-width: none !important;
+        min-height: 0 !important;
+        height: auto !important;
+        overflow: visible !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: white !important;
+      }
+      #printTitle[hidden] {
+        display: block !important;
+        font: 700 22pt Arial;
+        margin-bottom: 18pt;
+        overflow-wrap: anywhere;
+      }
+      .ql-editor:before {
+        display: none !important;
+      }
+      .ql-editor {
+        font-size: 12pt;
+      }
+      h1,
+      h2 {
+        break-after: avoid;
+      }
+    }
   </style>
   <header>
     <strong><i>D</i>Draftly</strong
@@ -324,11 +371,11 @@
       <div class="hero">
         <small>TEAM WORKSPACE</small>
         <h1 id="greeting"></h1>
-        <p>Create a document or bring in a text file.</p>
+        <p>Import text from a PDF or start a new draft.</p>
         <button class="primary" id="create">＋ New document</button>
-        <button id="upload">↑ Import TXT</button
-        ><input type="file" hidden id="file" accept=".txt" /><br /><small
-          >UTF-8 · up to 40 KB · plain text</small
+        <button id="upload">↑ Import PDF / TXT</button
+        ><input type="file" hidden id="file" accept=".pdf,.txt" /><br /><small
+          >PDF text only · 5 MB / 30 pages · TXT up to 40 KB</small
         >
       </div>
       <nav>
@@ -354,8 +401,10 @@
       </nav>
       <div id="tools">
         <button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
-        ><button class="push" id="download">Export TXT</button>
+        ><button class="push primary" id="pdf">Save as PDF</button
+        ><button id="download">Export TXT</button>
       </div>
+      <h1 id="printTitle" hidden></h1>
       <div id="paper"></div>
       <footer>
         <span id="info"></span><span id="count"></span
@@ -392,6 +441,16 @@
     $("title").setAttribute("aria-label", "Document title");
     on("undo", () => q.history.undo());
     on("redo", () => q.history.redo());
+    function printTitle() {
+      $("printTitle").textContent = payload().title;
+      document.title = payload().title;
+    }
+    window.onbeforeprint = printTitle;
+    window.onafterprint = () => (document.title = "Draftly · Workspace");
+    on("pdf", () => {
+      printTitle();
+      window.print();
+    });
     on("download", () => {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(
@@ -419,6 +478,9 @@
         method: op ? "POST" : "GET",
         headers: {
           actor: $("actor").value,
+          "X-Workspace":
+            localStorage.draftlySpace ||
+            (localStorage.draftlySpace = crypto.randomUUID()),
           "Content-Type": "application/json",
         },
         body: op ? JSON.stringify({ ...data, op }) : undefined,
@@ -607,8 +669,63 @@
       const f = e.target.files[0];
       e.target.value = "";
       if (!f) return;
+      if (/\.pdf$/i.test(f.name)) {
+        if (!f.size || f.size > 5000000)
+          return warn("Choose a nonempty PDF up to 5 MB.");
+        let task,
+          text = "",
+          skipped = 0;
+        $("home").inert = true;
+        warn("Reading PDF…");
+        try {
+          const pdf = await import("/pdf.min.mjs");
+          pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+          task = pdf.getDocument({
+            data: await f.arrayBuffer(),
+            isEvalSupported: false,
+          });
+          const doc = await task.promise;
+          if (doc.numPages > 30)
+            return warn("Please choose a PDF with at most 30 pages.");
+          for (let n = 1; n <= doc.numPages; n++) {
+            const page = await doc.getPage(n);
+            const { items } = await page.getTextContent();
+            const body = items
+              .map((i) => (i.str || "") + (i.hasEOL ? "\n" : " "))
+              .join("")
+              .trim();
+            if (!body) skipped++;
+            else text += body + "\n\n";
+            if (text.length > 40000)
+              return warn(
+                "PDF text exceeds 40,000 characters. Import a shorter section.",
+              );
+          }
+          if (!text.trim())
+            return warn(
+              "No selectable text found. Scanned PDFs need OCR first.",
+            );
+        } catch (e) {
+          return warn(
+            e.name === "PasswordException"
+              ? "Use an unlocked PDF."
+              : "Unable to read this PDF. Check the file and try again.",
+          );
+        } finally {
+          $("home").inert = false;
+          task?.destroy();
+        }
+        warn("");
+        await create({
+          title: f.name.slice(0, -4).slice(0, 120) || "PDF import",
+          ops: [{ insert: text.trim() + "\n" }],
+        });
+        if (skipped)
+          warn(skipped + " page(s) without selectable text skipped.");
+        return;
+      }
       if (!/\.txt$/i.test(f.name) || f.size > 40000)
-        return warn("Select a .txt file up to 40 KB.");
+        return warn("Select PDF (5 MB) or TXT (40 KB).");
       let s;
       try {
         s = new TextDecoder("utf8", { fatal: true }).decode(

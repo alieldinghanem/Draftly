@@ -6,3 +6,5 @@ Each row stores owner, title, Quill Delta operations, a small JSON map of grants
 The actor header simulates identity. Authorization is enforced for that selected identity, but impersonation is intentional in this sandbox. Require verified sessions before real use.
 
 Content and grant changes both increment the revision. A conditional update prevents a stale edit from silently replacing newer content or bypassing revocation. A conflict preserves the local draft for copying. There is no live synchronization or offline queue. Wait for Saved before closing.
+
+A random workspace key in browser storage scopes API queries. The key acts as a bearer credential. Roles remain simulated within each workspace. The workspace_docs table replaces the original shared sandbox for new requests. PDF.js extracts text locally. Print CSS renders the edited document for A4.

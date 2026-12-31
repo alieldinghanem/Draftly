@@ -10,3 +10,5 @@ Tested PDF text import, editing, persistence, print-to-PDF text extraction and i
 The Word round-trip test generated a DOCX, edited it in Chromium, parsed the exported bytes with python-docx, verified heading, text styles and revised content, then reopened the export. The walkthrough uses captioned captures from an automated browser session.
 
 The candidate identified the limitations of predefined users. Codex replaced role switching with revocable links and tested separate browser contexts. Testing caught a same-tab link navigation issue and prompted a hash change handler.
+
+Account tests use simulated gateway identities in the automated suite. These tests cover recipient matching, unauthorized edits, grant removal and link interaction. Two live authenticated accounts were not available for a full sign-in round trip.

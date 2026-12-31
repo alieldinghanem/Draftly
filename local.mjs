@@ -1,25 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
+import { adapter } from "./sqlite.mjs";
 import { createServer } from "node:http";
 import app from "./dist/server/index.js";
-const db = new DatabaseSync(process.env.DB_FILE || "local.sqlite");
-const DB = {
-  prepare(sql) {
-    const q = db.prepare(sql);
-    let params = [];
-    return {
-      bind(...p) {
-        params = p;
-        return this;
-      },
-      first: () => q.get(...params),
-      all: () => ({ results: q.all(...params) }),
-      run: () => ({ meta: q.run(...params) }),
-    };
-  },
-};
+const DB = adapter(process.env.DB_FILE || "local.sqlite");
 const server = createServer(async (req, res) => {
   const data = [];
   for await (const chunk of req) data.push(chunk);
+  delete req.headers["oai-authenticated-user-id"];
+  delete req.headers["oai-authenticated-user-email"];
   const response = await app.fetch(
     new Request("http://localhost" + req.url, {
       method: req.method,

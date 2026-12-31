@@ -52,3 +52,73 @@ try {
 } finally {
   server.kill();
 }
+
+import app from "./dist/server/index.js";
+import { adapter } from "./sqlite.mjs";
+const DB = adapter(":memory:");
+// Inject identity at the Worker boundary only. The local HTTP adapter strips identity headers.
+async function invoke(uid, email, body, status = 200) {
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Workspace": crypto.randomUUID(),
+  };
+  if (uid) headers["oai-authenticated-user-id"] = uid;
+  if (email) headers["oai-authenticated-user-email"] = email;
+  const res = await app.fetch(
+    new Request("https://example.org/api", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    }),
+    { DB },
+  );
+  const result = await res.json();
+  assert.equal(res.status, status, JSON.stringify(result));
+  return result;
+}
+const doc = { title: "Account test", ops: [{ insert: "Hello\n" }] };
+const ownerCall = (body, status) =>
+  invoke("one", "owner@example.org", body, status);
+const { id } = await ownerCall({ op: "create", ...doc });
+const address = "Person@example.org";
+const recipient = (op, fields = {}, status) =>
+  invoke("two", address.toLowerCase(), { id, op, ...fields }, status);
+const grant = (role, version) =>
+  ownerCall({ op: "grant", role, version, id, address });
+await ownerCall(
+  { op: "grant", role: "Viewer", address: "invalid", version: 1, id },
+  400,
+);
+await grant("Viewer", 1);
+assert.equal((await recipient("list"))[0].role, "Viewer");
+assert.deepEqual((await recipient("open")).acl, {});
+await recipient("save", { ...doc, version: 2 }, 403);
+await invoke(null, null, { op: "open", id, email: address }, 403);
+await invoke(
+  "three",
+  "other@example.org",
+  { op: "open", id, email: address },
+  403,
+);
+await grant("Editor", 2);
+await recipient("save", { ...doc, title: "Edited", version: 3 });
+assert.equal((await ownerCall({ op: "open", id })).title, "Edited");
+await recipient("delete", { version: 4 }, 403);
+await recipient(
+  "grant",
+  { version: 4, role: "Editor", address: "other@example.org" },
+  403,
+);
+const link = await ownerCall({ op: "share", id, role: "Viewer", version: 4 });
+assert.equal(
+  (await recipient("open", { token: link.acl.token })).role,
+  "Editor",
+);
+await ownerCall({ op: "share", id, role: "Restricted", version: 5 });
+assert.equal((await recipient("open")).role, "Editor");
+await grant("Remove", 6);
+await recipient("open", {}, 403);
+assert.equal((await recipient("list")).length, 0);
+console.log(
+  "PASS: simulated account identity, direct access, role change, link independence and removal",
+);

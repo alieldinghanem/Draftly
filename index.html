@@ -355,10 +355,53 @@
         break-after: avoid;
       }
     }
+    #login {
+      color: #493aba;
+      font-weight: bold;
+    }
+    #account {
+      display: inline;
+      overflow-wrap: anywhere;
+    }
+    dialog {
+      width: min(500px, 96vw);
+      max-height: 90dvh;
+    }
+    #invite,
+    .person {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin: 10px 0;
+    }
+    #address,
+    .person span {
+      flex: 1;
+      min-width: 125px;
+      overflow-wrap: anywhere;
+    }
+    #people {
+      max-height: 155px;
+      overflow: auto;
+    }
+    #invite input,
+    #invite select,
+    .person select {
+      padding: 10px;
+    }
+    #modal h2 {
+      margin-top: 0;
+    }
+    #modal hr {
+      border: 0;
+      border-top: 1px solid #ddd;
+      margin: 16px 0;
+    }
   </style>
   <header>
-    <strong><i>D</i>Draftly</strong
-    ><small class="push">Private workspace · This browser only</small>
+    <strong><i>D</i>Draftly</strong><small id="account" class="push"></small
+    ><a hidden id="login" target="_top"></a>
   </header>
   <main>
     <div id="warning" role="alert"></div>
@@ -414,9 +457,29 @@
   </main>
   <dialog id="modal">
     <h2>Share document</h2>
-    <label for="access">General access</label>
+    <b>People with access</b>
+    <form id="invite">
+      <input
+        id="address"
+        type="email"
+        required
+        maxlength="254"
+        placeholder="Email address"
+        aria-label="Recipient email"
+      /><select id="level" aria-label="Permission">
+        <option>Viewer</option>
+        <option>Editor</option></select
+      ><button class="primary">Grant access</button>
+    </form>
+    <small
+      >Recipients sign in with this email and open Shared with me. No
+      notification is sent.</small
+    >
+    <div id="people"></div>
+    <hr />
+    <label for="access">Link access</label>
     <select id="access" style="width: 100%; margin: 12px 0">
-      <option value="Restricted">Restricted · Only me</option>
+      <option value="Restricted">Restricted · Invited people only</option>
       <option value="Viewer">Anyone with the link · Viewer</option>
       <option value="Editor">Anyone with the link · Editor</option>
     </select>
@@ -557,7 +620,9 @@
       blocked = false;
     const warn = (m) => ($("warning").textContent = m);
     window.onunhandledrejection = (e) => warn(e.reason.message);
-    const links = () => JSON.parse(localStorage.draftlyLinks || "{}");
+    let session,
+      linkStore = localStorage;
+    const links = () => JSON.parse(linkStore.draftlyLinks || "{}");
     async function api(op, data = {}) {
       if (!op) {
         op = "list";
@@ -573,7 +638,7 @@
             (localStorage.draftlySpace = crypto.randomUUID()),
           "Content-Type": "application/json",
         },
-        body: op ? JSON.stringify({ ...data, op }) : undefined,
+        body: op ? JSON.stringify({ ...data, op, session }) : undefined,
       }).catch(() => {
         throw new Error(
           "Connection lost. Check your network and retry. Keep this tab open to preserve unsaved edits.",
@@ -647,7 +712,7 @@
       if (x.role !== "Owner") {
         const map = links();
         map[id] = token;
-        localStorage.draftlyLinks = JSON.stringify(map);
+        linkStore.draftlyLinks = JSON.stringify(map);
         x.token = token;
         shared = true;
       }
@@ -909,13 +974,29 @@
     };
     function syncShare() {
       const { role, token } = d.acl;
+      $("people").replaceChildren();
+      for (const person of d.acl.people || []) {
+        const row = document.createElement("div");
+        row.className = "person";
+        const name = document.createElement("span");
+        name.textContent = person.email;
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", "Permission for " + person.email);
+        for (const role of ["Viewer", "Editor", "Remove"])
+          select.add(new Option(role, role));
+        select.value = person.role;
+        select.onchange = () =>
+          updateAccess("grant", select.value, person.email);
+        row.append(name, select);
+        $("people").append(row);
+      }
       $("access").value = role || "Restricted";
       $("link").hidden = $("copy").hidden = !token;
       $("link").value = token
         ? location.origin + location.pathname + "#doc=" + d.id + "." + token
         : "";
       $("hint").textContent = !token
-        ? "Only this browser profile can open the document. Restricting access invalidates previous links."
+        ? "Only you and people listed above have access. Previous public links are disabled."
         : role === "Viewer"
           ? "Anyone with this link can read and download a copy."
           : "Anyone with this link can edit and rename. Only you can manage access or delete.";
@@ -923,31 +1004,46 @@
     on("share", async () => {
       if (!(await save()) || blocked) return;
       $("feedback").textContent = "";
+      $("invite").reset();
       syncShare();
       $("modal").showModal();
     });
-    $("access").onchange = async () => {
-      const role = $("access").value;
+    $("access").onchange = () => updateAccess("share", $("access").value);
+    $("invite").onsubmit = (e) => {
+      e.preventDefault();
+      updateAccess("grant", $("level").value, $("address").value);
+    };
+    async function updateAccess(op, role, address) {
+      $("people").inert = $("invite").inert = true;
       $("done").disabled = $("access").disabled = $("copy").disabled = true;
       $("feedback").textContent = "Updating…";
       try {
-        const x = await api("share", { id: d.id, version: d.version, role });
+        const x = await api(op, {
+          id: d.id,
+          version: d.version,
+          role,
+          address,
+        });
         d.version = x.version;
         d.acl = x.acl;
+        $("invite").reset();
         $("feedback").textContent =
-          role === "Restricted"
-            ? "Previous links disabled."
-            : "Access updated.";
+          op === "grant" && d.acl.token
+            ? "Email access updated. Anyone with the link still has link access."
+            : role === "Restricted"
+              ? "Previous links disabled."
+              : "Access updated.";
       } catch (e) {
         $("feedback").textContent =
           e.code === 409
             ? "Document changed. Reopen it before changing access."
             : e.message;
       } finally {
+        $("people").inert = $("invite").inert = false;
         syncShare();
         $("done").disabled = $("access").disabled = $("copy").disabled = false;
       }
-    };
+    }
     on("copy", async () => {
       try {
         await navigator.clipboard.writeText($("link").value);
@@ -993,6 +1089,24 @@
         await start();
       }
     });
-    start();
+    async function boot() {
+      const profile = await api("profile");
+      session = profile.signedIn ? profile.email || "signed" : "guest";
+      if (profile.signedIn) linkStore = sessionStorage;
+      $("account").textContent = profile.signedIn
+        ? profile.email || "Signed in"
+        : "Guest · This browser only";
+      const a = $("login");
+      a.hidden = profile.local;
+      a.href = profile.signedIn
+        ? "/signout-with-chatgpt?return_to=%2F"
+        : "/signin-with-chatgpt?return_to=%2F";
+      a.textContent = profile.signedIn ? "Sign out" : "Sign in with ChatGPT";
+      a.onclick = () => {
+        sessionStorage.removeItem("draftlyLinks");
+      };
+      await start();
+    }
+    boot();
   </script>
 </html>

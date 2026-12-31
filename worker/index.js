@@ -41,8 +41,14 @@ export default {
         },
       });
     if (path != "/api") return fail("Missing", 404);
-    const space = req.headers.get("X-Workspace");
-    if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(space))
+    const uid = req.headers.get("oai-authenticated-user-id");
+    const email = uid
+      ? req.headers.get("oai-authenticated-user-email")?.trim().toLowerCase() ||
+        ""
+      : "";
+    const guest = req.headers.get("X-Workspace");
+    const space = uid ? "account:" + uid : guest;
+    if (!uid && !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(space))
       return fail("Reload to start your private demo.", 401);
     try {
       const sql = (s, ...p) =>
@@ -64,20 +70,30 @@ export default {
         return fail("Invalid JSON");
       }
       const { op, id, ops, title, version, token, role } = b || {};
+      if (op === "profile")
+        return json({ email, signedIn: !!uid, local: !!DB.local });
+      if (
+        b?.session !== undefined &&
+        b.session !== (uid ? email || "signed" : "guest")
+      )
+        return fail("Account changed. Reload this tab before continuing.", 403);
       if (op === "list") {
         const keys = Array.isArray(b.keys)
           ? b.keys.filter((x) => typeof x === "string").slice(-200)
           : [];
-        return json(
-          (
-            await sql(
-              `SELECT id,title,updated,CASE WHEN space=? THEN 'Owner' ELSE json_extract(acl,'$.role') END AS role FROM workspace_docs WHERE space=? OR json_extract(acl,'$.token') IN (SELECT value FROM json_each(?)) ORDER BY updated DESC`,
-              space,
-              space,
-              JSON.stringify(keys),
-            ).all()
-          ).results,
-        );
+        const rows = await sql(
+          `WITH accessible AS (
+ SELECT id,title,updated,space=? AS owned,
+ (SELECT json_extract(value,'$.role') FROM json_each(workspace_docs.acl,'$.people') WHERE json_extract(value,'$.email')=? LIMIT 1) AS direct,
+ CASE WHEN json_extract(acl,'$.token') IN (SELECT value FROM json_each(?)) THEN json_extract(acl,'$.role') END AS via
+ FROM workspace_docs)
+ SELECT id,title,updated,CASE WHEN owned THEN 'Owner' WHEN direct='Editor' OR via='Editor' THEN 'Editor' ELSE 'Viewer' END AS role
+ FROM accessible WHERE owned OR direct IS NOT NULL OR via IS NOT NULL ORDER BY updated DESC`,
+          space,
+          email,
+          JSON.stringify(keys),
+        ).all();
+        return json(rows.results);
       }
       const body = JSON.stringify(ops);
       if (
@@ -111,40 +127,58 @@ export default {
       ).first();
       const acl = JSON.parse(doc?.acl || "{}");
       const owner = doc?.space === space;
-      if (
-        !doc ||
-        (!owner &&
-          !(
-            typeof token === "string" &&
-            token &&
-            acl.token === token &&
-            ["Viewer", "Editor"].includes(acl.role)
-          ))
-      )
-        return fail("This link is invalid or access was removed.", 403);
-      doc.role = owner ? "Owner" : acl.role;
+      const people = acl.people || [];
+      const direct = email && people.find((x) => x.email === email)?.role;
+      const via =
+        typeof token === "string" && token && acl.token === token && acl.role;
+      if (!doc || (!owner && !direct && !via))
+        return fail(
+          "Access unavailable. Sign in with the invited email or request a new link.",
+          403,
+        );
+      doc.role = owner
+        ? "Owner"
+        : direct === "Editor" || via === "Editor"
+          ? "Editor"
+          : "Viewer";
       delete doc.space;
       delete doc.owner;
       if (op === "open")
         return json({
           ...doc,
           body: JSON.parse(doc.body),
-          acl: owner && acl.token ? acl : {},
+          acl: owner ? acl : {},
         });
       let query;
-      if (
-        op === "share" &&
-        owner &&
-        ["Restricted", "Viewer", "Editor"].includes(role)
-      ) {
-        const acl =
-          role === "Restricted"
-            ? {}
-            : { role, token: JSON.parse(doc.acl).token || crypto.randomUUID() };
-        doc.changed = acl;
+      if (owner && (op === "share" || op === "grant")) {
+        let next;
+        if (op === "grant") {
+          const address =
+            typeof b.address === "string" ? b.address.trim().toLowerCase() : "";
+          if (
+            !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address) ||
+            address.length > 254 ||
+            address === email ||
+            !["Viewer", "Editor", "Remove"].includes(role)
+          )
+            return fail("Choose another valid email and role.");
+          const recipients = people.filter((p) => p.email !== address);
+          if (role !== "Remove") recipients.push({ email: address, role });
+          if (recipients.length > 50)
+            return fail("Up to 50 recipients per document.");
+          next = { ...acl, people: recipients };
+        } else {
+          if (!["Restricted", "Viewer", "Editor"].includes(role))
+            return fail("Invalid role.");
+          next =
+            role === "Restricted"
+              ? { people }
+              : { people, role, token: acl.token || crypto.randomUUID() };
+        }
+        doc.changed = next;
         query = sql(
           "UPDATE workspace_docs SET acl=?,version=version+1 WHERE id=? AND version=?",
-          JSON.stringify(acl),
+          JSON.stringify(next),
           id,
           version,
         );

@@ -10,3 +10,6 @@ Content and grant changes both increment the revision. A conditional update prev
 A random workspace key in browser storage scopes API queries. The key acts as a bearer credential. Keep the workspace key private. Clearing browser data loses owner access. The workspace_docs table replaces the original shared sandbox for new requests. PDF.js extracts text locally. Print CSS renders the edited document for A4.
 
 Mammoth parses DOCX in the browser with external file access disabled. A detached template supplies text and selected formatting to Quill. The editor never inserts the converted HTML directly. The docx package builds new Word files from editor operations.
+
+## Hosted accounts
+The hosting gateway supplies an authenticated user ID for ownership and an email for direct grants. Browser-supplied email fields identify recipients only. The API matches the current authenticated email to a per-document grant list and never returns this list to non-owners. Grant changes increment the document revision. A strong link role still applies to anyone with the link. No mail service or password database is configured.

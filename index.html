@@ -202,6 +202,112 @@
         display: none;
       }
     }
+
+    #rows:empty {
+      display: none;
+    }
+    #warning {
+      position: sticky;
+      top: 0;
+      z-index: 6;
+      box-shadow: 0 4px 15px #2221;
+    }
+    #warning button {
+      margin: 4px;
+    }
+    #status {
+      color: #24604e;
+    }
+    #remove {
+      color: #a12c37;
+    }
+    #feedback {
+      color: #24604e;
+      min-height: 22px;
+    }
+    dialog {
+      width: min(400px, 95vw);
+    }
+    dialog .row {
+      justify-content: space-between;
+    }
+    #tools {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    #tools button {
+      padding: 7px 11px;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    :focus-visible {
+      outline: 3px solid #7962df;
+      outline-offset: 2px;
+    }
+    @media (max-width: 600px) {
+      header {
+        padding: 10px 14px;
+        justify-content: space-between;
+      }
+      main {
+        padding: 0 12px;
+      }
+      nav {
+        gap: 6px;
+        margin: 14px 0;
+      }
+      #search,
+      #title {
+        width: 100%;
+        flex-basis: 100%;
+        font-size: 16px;
+      }
+      #title {
+        order: 3;
+      }
+      #share {
+        margin-left: auto;
+      }
+      #home nav button {
+        flex: 1;
+        padding: 11px 4px;
+        font-size: 14px;
+      }
+      #paper {
+        margin: 10px auto;
+      }
+      .ql-editor {
+        min-height: 45vh;
+        padding: 20px;
+      }
+      .ql-toolbar.ql-snow {
+        padding: 5px;
+      }
+      .ql-toolbar.ql-snow .ql-formats {
+        margin-right: 2px;
+      }
+      .ql-toolbar.ql-snow button {
+        height: 34px;
+        width: 31px;
+      }
+      footer {
+        gap: 6px;
+        font-size: 13px;
+      }
+      #tools {
+        flex-wrap: wrap;
+      }
+      #tools button {
+        font-size: 14px;
+      }
+      .hero button {
+        padding: 11px 9px;
+      }
+    }
   </style>
   <header>
     <strong><i>D</i>Draftly</strong
@@ -246,6 +352,10 @@
         ></small
         ><button id="share" class="primary">Share</button>
       </nav>
+      <div id="tools">
+        <button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
+        ><button class="push" id="download">Export TXT</button>
+      </div>
       <div id="paper"></div>
       <footer>
         <span id="info"></span><span id="count"></span
@@ -258,6 +368,7 @@
     <h2>Manage access</h2>
     <p>Changes apply immediately.</p>
     <div id="people"></div>
+    <p role="status" id="feedback"></p>
     <button id="done">Done</button>
   </dialog>
   <script src="/quill.js"></script>
@@ -277,6 +388,22 @@
         ],
       },
     });
+    q.root.setAttribute("aria-label", "Document content");
+    $("title").setAttribute("aria-label", "Document title");
+    on("undo", () => q.history.undo());
+    on("redo", () => q.history.redo());
+    on("download", () => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(
+        new Blob([q.getText()], { type: "text/plain;charset=utf-8" }),
+      );
+      link.download = payload().title.replace(/[^a-zA-Z0-9 _-]/g, "_") + ".txt";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+    });
+    $("modal").oncancel = (e) => {
+      if ($("done").disabled) e.preventDefault();
+    };
     let docs = [],
       shared = false,
       d = null,
@@ -288,14 +415,21 @@
     window.onunhandledrejection = (e) => warn(e.reason.message);
     async function api(op, data = {}) {
       const r = await fetch("/api", {
+        signal: AbortSignal.timeout(15000),
         method: op ? "POST" : "GET",
         headers: {
           actor: $("actor").value,
           "Content-Type": "application/json",
         },
         body: op ? JSON.stringify({ ...data, op }) : undefined,
+      }).catch(() => {
+        throw new Error(
+          "Connection lost. Check your network and retry. Keep this tab open to preserve unsaved edits.",
+        );
       });
-      const x = await r.json();
+      const x = await r.json().catch(() => {
+        throw new Error("Unexpected server response. Check access and retry.");
+      });
       if (!r.ok) throw Object.assign(new Error(x.message), { code: r.status });
       return x;
     }
@@ -342,15 +476,29 @@
       $("search").value = "";
       docs = [];
       render();
-      const user = $("actor").value,
+      $("rows").textContent = "Loading documents…";
+      const user = $("actor").value;
+      let list;
+      try {
         list = await api();
+      } catch (e) {
+        if (user !== $("actor").value) return;
+        warn(e.message);
+        const retry = document.createElement("button");
+        retry.textContent = "Retry loading documents";
+        retry.onclick = home;
+        $("rows").replaceChildren(retry);
+        return;
+      }
       if (user === $("actor").value) {
         docs = list;
         render();
       }
     }
     async function openDoc(id) {
+      const ownerAtOpen = $("actor").value;
       const x = await api("open", { id });
+      if (ownerAtOpen !== $("actor").value) return;
       d = x;
       warn("");
       dirty = false;
@@ -363,6 +511,7 @@
       q.history.clear();
       const view = x.role === "Viewer";
       q.enable(!view);
+      $("undo").hidden = $("redo").hidden = view;
       $("title").readOnly = view;
       $("save").hidden = view;
       document.querySelector(".ql-toolbar").hidden = view;
@@ -409,8 +558,8 @@
     }
     async function save() {
       clearTimeout(timer);
-      if (pending) await pending;
-      if (blocked) return false;
+      while (pending) await pending;
+      if (blocked) return !dirty;
       if (!dirty) return true;
       dirty = false;
       $("status").textContent = "Saving…";
@@ -440,9 +589,17 @@
       }
     };
     async function create(data) {
-      const x = await api("create", data);
-      await openDoc(x.id);
-      $("title").select();
+      if ($("create").disabled) return;
+      $("create").disabled = $("upload").disabled = $("actor").disabled = true;
+      try {
+        const x = await api("create", data);
+        shared = false;
+        await openDoc(x.id);
+        $("title").select();
+      } finally {
+        $("create").disabled = $("upload").disabled = false;
+        $("actor").disabled = !!d;
+      }
     }
     on("create", () => create({ title: "Untitled", ops: [{ insert: "\n" }] }));
     on("upload", () => $("file").click());
@@ -468,7 +625,8 @@
       });
     };
     on("share", async () => {
-      if (!(await save())) return;
+      if (!(await save()) || blocked) return;
+      $("feedback").textContent = "";
       $("people").replaceChildren();
       for (const target of ["Ali", "Sarah", "Omar"].filter(
         (n) => n !== d.owner,
@@ -493,6 +651,9 @@
             });
             d.version = x.version;
             d.acl[target] = role;
+            $("feedback").textContent = role
+              ? target + " now has " + role.toLowerCase() + " access."
+              : "Access removed for " + target + ".";
           } catch (e) {
             $("modal").close();
             problem(e);

@@ -17,7 +17,7 @@ const DB = {
     };
   },
 };
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const data = [];
   for await (const chunk of req) data.push(chunk);
   const response = await app.fetch(
@@ -30,4 +30,9 @@ createServer(async (req, res) => {
   );
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
-}).listen(8787, "127.0.0.1");
+});
+server.listen(process.send ? 0 : 8787, "127.0.0.1", () => {
+  const url = "http://127.0.0.1:" + server.address().port;
+  if (process.send) process.send(url);
+  else console.log("Draftly running at " + url);
+});

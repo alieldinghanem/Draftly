@@ -16,6 +16,10 @@ function valid(ops) {
     ops.every(
       (o) =>
         typeof o?.insert === "string" &&
+        (o.attributes === undefined ||
+          (o.attributes &&
+            typeof o.attributes === "object" &&
+            !Array.isArray(o.attributes))) &&
         Object.keys(o).every((k) => ["insert", "attributes"].includes(k)) &&
         Object.entries(o.attributes || {}).every(
           ([k, v]) => Object.hasOwn(formats, k) && formats[k].includes(v),

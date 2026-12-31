@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Draftly · Workspace</title>
+  <link rel="stylesheet" href="/quill.snow.css" /><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f7fb;
+      color: #202338;
+      font:
+        15px Arial,
+        sans-serif;
+    }
+    header,
+    nav,
+    .row,
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      background: white;
+      padding: 16px 5%;
+      border-bottom: 1px solid #e3e4ee;
+    }
+    strong {
+      font-size: 23px;
+      letter-spacing: -1px;
+    }
+    i {
+      display: inline-block;
+      background: #5843d9;
+      color: white;
+      padding: 6px 11px;
+      border-radius: 11px;
+      margin-right: 8px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      padding: 11px 15px;
+      border: 1px solid #dddfea;
+      background: white;
+      color: inherit;
+      border-radius: 9px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #6452df;
+      background: #f2efff;
+    }
+    .primary,
+    .primary:hover {
+      background: #5945d9;
+      color: white;
+    }
+    .push {
+      margin-left: auto;
+    }
+    main {
+      max-width: 1030px;
+      margin: 6vh auto;
+      padding: 0 20px;
+    }
+    h1 {
+      font-size: 34px;
+      letter-spacing: -1.3px;
+      margin: 10px 0;
+    }
+    small,
+    footer,
+    p {
+      color: #676b81;
+      line-height: 1.6;
+    }
+    small {
+      font-size: 13px;
+    }
+    nav {
+      margin: 26px 0 16px;
+    }
+    .active {
+      background: #e7e3ff;
+      color: #4733c6;
+      border-color: transparent;
+    }
+    .row {
+      width: 100%;
+      text-align: left;
+      padding: 19px;
+      margin-bottom: 9px;
+      overflow-wrap: anywhere;
+    }
+    .row b {
+      flex: 1;
+      min-width: 100px;
+    }
+    .icon {
+      background: #eeebff;
+      color: #5840c9;
+      padding: 11px;
+      border-radius: 9px;
+      font-size: 19px;
+    }
+    .hero {
+      background: #ece9ff;
+      padding: 30px;
+      border-radius: 18px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero:after {
+      content: "";
+      position: absolute;
+      right: 9%;
+      top: 28px;
+      width: 127px;
+      height: 165px;
+      transform: rotate(13deg);
+      background: repeating-linear-gradient(white 0 13px, #ded8ff 13px 16px);
+      border: 14px solid white;
+      border-top: 32px solid white;
+      border-radius: 10px;
+      box-shadow:
+        -19px 12px #a999fc,
+        -37px 26px #7056ed;
+    }
+    #title {
+      flex: 1;
+      min-width: 160px;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    .ql-toolbar.ql-snow {
+      background: white;
+      border: 1px solid #dddfea;
+      border-radius: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      text-align: center;
+    }
+    #paper {
+      max-width: 830px;
+      margin: 18px auto;
+      background: white;
+      border: 1px solid #e7e7ef;
+      box-shadow: 0 8px 30px #28244808;
+      border-radius: 5px;
+    }
+    .ql-editor {
+      min-height: 55vh;
+      padding: 7%;
+      font:
+        17px/1.7 Georgia,
+        serif;
+    }
+    dialog {
+      border: none;
+      border-radius: 15px;
+      padding: 25px;
+      color: inherit;
+    }
+    dialog::backdrop {
+      background: #16132c55;
+    }
+    #warning {
+      background: #ffedda;
+      padding: 16px;
+      border-radius: 10px;
+    }
+    #warning:empty,
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 700px) {
+      .hero:after {
+        display: none;
+      }
+      main {
+        margin: 20px auto;
+      }
+      .row small {
+        width: 100%;
+      }
+      .hero {
+        padding: 17px;
+      }
+      header small {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <strong><i>D</i>Draftly</strong
+    ><small class="push">Demo workspace · Use sample data only</small
+    ><select id="actor" aria-label="Demo user">
+      <option>Ali</option>
+      <option>Sarah</option>
+      <option>Omar</option>
+    </select>
+  </header>
+  <main>
+    <div id="warning" role="alert"></div>
+    <section id="home">
+      <div class="hero">
+        <small>TEAM WORKSPACE</small>
+        <h1 id="greeting"></h1>
+        <p>Create a document or bring in a text file.</p>
+        <button class="primary" id="create">＋ New document</button>
+        <button id="upload">↑ Import TXT</button
+        ><input type="file" hidden id="file" accept=".txt" /><br /><small
+          >UTF-8 · up to 40 KB · plain text</small
+        >
+      </div>
+      <nav>
+        <button id="mine">My documents</button
+        ><button id="shared">Shared with me</button
+        ><input
+          class="push"
+          type="search"
+          placeholder="Search documents"
+          id="search"
+        />
+      </nav>
+      <div id="rows"></div>
+    </section>
+    <section hidden id="edit">
+      <nav>
+        <button id="back">← Workspace</button
+        ><input id="title" maxlength="120" aria-label="Title" /><small
+          id="status"
+          role="status"
+        ></small
+        ><button id="share" class="primary">Share</button>
+      </nav>
+      <div id="paper"></div>
+      <footer>
+        <span id="info"></span><span id="count"></span
+        ><button id="save" class="push">Save</button
+        ><button id="remove">Delete</button>
+      </footer>
+    </section>
+  </main>
+  <dialog id="modal">
+    <h2>Manage access</h2>
+    <p>Changes apply immediately.</p>
+    <div id="people"></div>
+    <button id="done">Done</button>
+  </dialog>
+  <script src="/quill.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      on = (id, f) => ($(id).onclick = f);
+    const q = new Quill("#paper", {
+      theme: "snow",
+      placeholder: "Start writing…",
+      formats: ["header", "bold", "italic", "underline", "list"],
+      modules: {
+        toolbar: [
+          [{ header: [1, 2, false] }],
+          ["bold", "italic", "underline"],
+          [{ list: "ordered" }, { list: "bullet" }],
+          ["clean"],
+        ],
+      },
+    });
+    let docs = [],
+      shared = false,
+      d = null,
+      dirty = false,
+      timer,
+      pending,
+      blocked = false;
+    const warn = (m) => ($("warning").textContent = m);
+    window.onunhandledrejection = (e) => warn(e.reason.message);
+    async function api(op, data = {}) {
+      const r = await fetch("/api", {
+        method: op ? "POST" : "GET",
+        headers: {
+          actor: $("actor").value,
+          "Content-Type": "application/json",
+        },
+        body: op ? JSON.stringify({ ...data, op }) : undefined,
+      });
+      const x = await r.json();
+      if (!r.ok) throw Object.assign(new Error(x.message), { code: r.status });
+      return x;
+    }
+    function render() {
+      $("mine").className = shared ? "" : "active";
+      $("shared").className = shared ? "active" : "";
+      const rows = $("rows");
+      rows.replaceChildren();
+      for (const a of docs.filter(
+        (a) =>
+          (a.role !== "Owner") === shared &&
+          a.title.toLowerCase().includes($("search").value.toLowerCase()),
+      )) {
+        const el = document.createElement("button");
+        el.className = "row";
+        el.innerHTML = "<span class=icon>▤</span><b></b><small></small>";
+        el.querySelector("b").textContent = a.title;
+        el.lastChild.textContent =
+          a.role +
+          " · " +
+          a.owner +
+          " · " +
+          new Date(a.updated).toLocaleString();
+        el.onclick = () => openDoc(a.id);
+        rows.append(el);
+      }
+      if (!rows.children.length)
+        rows.textContent = $("search").value
+          ? "No matching documents."
+          : shared
+            ? "Nothing shared with you yet."
+            : "No documents yet. Create your first draft above.";
+    }
+    async function home() {
+      clearTimeout(timer);
+      d = null;
+      dirty = false;
+      blocked = false;
+      warn("");
+      $("actor").disabled = false;
+      $("home").hidden = false;
+      $("edit").hidden = true;
+      $("greeting").textContent = "Welcome, " + $("actor").value;
+      $("search").value = "";
+      docs = [];
+      render();
+      const user = $("actor").value,
+        list = await api();
+      if (user === $("actor").value) {
+        docs = list;
+        render();
+      }
+    }
+    async function openDoc(id) {
+      const x = await api("open", { id });
+      d = x;
+      warn("");
+      dirty = false;
+      blocked = false;
+      $("actor").disabled = true;
+      $("home").hidden = true;
+      $("edit").hidden = false;
+      $("title").value = x.title;
+      q.setContents(x.body, "silent");
+      q.history.clear();
+      const view = x.role === "Viewer";
+      q.enable(!view);
+      $("title").readOnly = view;
+      $("save").hidden = view;
+      document.querySelector(".ql-toolbar").hidden = view;
+      $("share").hidden = $("remove").hidden = x.role !== "Owner";
+      $("info").textContent = x.owner + " · " + x.role + " ·";
+      $("status").textContent = view ? "Read only" : "Saved";
+      count();
+    }
+    function count() {
+      $("count").textContent =
+        (q.getText().match(/\S+/g) || []).length + " words";
+    }
+    function change() {
+      if (!d || d.role === "Viewer") return;
+      dirty = true;
+      count();
+      $("status").textContent = "Unsaved";
+      clearTimeout(timer);
+      if (!blocked) timer = setTimeout(save, 800);
+    }
+    q.on("text-change", change);
+    $("title").oninput = change;
+    function payload() {
+      return {
+        title: $("title").value.trim() || "Untitled",
+        ops: q.getContents().ops,
+      };
+    }
+    function problem(e) {
+      warn(e.message);
+      $("status").textContent = "Not saved";
+      if ([403, 409].includes(e.code)) {
+        blocked = true;
+        $("modal").close();
+        const copy = document.createElement("button");
+        copy.textContent = "Save my copy";
+        copy.onclick = () =>
+          create({
+            ...payload(),
+            title: "Copy of " + payload().title.slice(0, 110),
+          });
+        $("warning").append(" ", copy);
+      }
+    }
+    async function save() {
+      clearTimeout(timer);
+      if (pending) await pending;
+      if (blocked) return false;
+      if (!dirty) return true;
+      dirty = false;
+      $("status").textContent = "Saving…";
+      pending = api("save", { id: d.id, version: d.version, ...payload() })
+        .then((x) => {
+          d.version = x.version;
+          warn("");
+          $("status").textContent = dirty ? "Unsaved" : "Saved";
+          if (!dirty) $("title").value = payload().title;
+        })
+        .catch((e) => {
+          dirty = true;
+          problem(e);
+        })
+        .finally(() => (pending = null));
+      await pending;
+      return !dirty;
+    }
+    on("save", save);
+    on("back", async () => {
+      if ((await save()) || confirm("Discard unsaved changes?")) home();
+    });
+    window.onbeforeunload = (e) => {
+      if (dirty || pending) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    async function create(data) {
+      const x = await api("create", data);
+      await openDoc(x.id);
+      $("title").select();
+    }
+    on("create", () => create({ title: "Untitled", ops: [{ insert: "\n" }] }));
+    on("upload", () => $("file").click());
+    $("file").onchange = async (e) => {
+      const f = e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      if (!/\.txt$/i.test(f.name) || f.size > 40000)
+        return warn("Select a .txt file up to 40 KB.");
+      let s;
+      try {
+        s = new TextDecoder("utf8", { fatal: true }).decode(
+          await f.arrayBuffer(),
+        );
+      } catch {
+        return warn("Use UTF-8 text.");
+      }
+      if (!s.trim() || s.includes("\0"))
+        return warn("Choose a nonempty plain text file.");
+      create({
+        title: f.name.slice(0, -4).slice(0, 120) || "Import",
+        ops: [{ insert: s.replace(/\r\n?/g, "\n") + "\n" }],
+      });
+    };
+    on("share", async () => {
+      if (!(await save())) return;
+      $("people").replaceChildren();
+      for (const target of ["Ali", "Sarah", "Omar"].filter(
+        (n) => n !== d.owner,
+      )) {
+        const label = document.createElement("label");
+        label.className = "row";
+        label.textContent = target;
+        const select = document.createElement("select");
+        select.innerHTML =
+          '<option value="">No access</option><option>Viewer</option><option>Editor</option>';
+        select.value = d.acl[target] || "";
+        select.onchange = async () => {
+          const role = select.value || null;
+          $("people").inert = true;
+          $("done").disabled = true;
+          try {
+            const x = await api("share", {
+              id: d.id,
+              target,
+              role,
+              version: d.version,
+            });
+            d.version = x.version;
+            d.acl[target] = role;
+          } catch (e) {
+            $("modal").close();
+            problem(e);
+          } finally {
+            $("people").inert = false;
+            $("done").disabled = false;
+          }
+        };
+        label.append(select);
+        $("people").append(label);
+      }
+      $("modal").showModal();
+    });
+    on("done", () => $("modal").close());
+    on("remove", async () => {
+      if (confirm("Delete for everyone?")) {
+        clearTimeout(timer);
+        if (pending) await pending;
+        await api("delete", { id: d.id, version: d.version });
+        home();
+      }
+    });
+    on("mine", () => {
+      shared = false;
+      render();
+    });
+    on("shared", () => {
+      shared = true;
+      render();
+    });
+    $("actor").onchange = home;
+    $("search").oninput = render;
+    home();
+  </script>
+</html>

@@ -1,0 +1,8 @@
+# Design decisions
+One Worker serves HTML, Quill and a same-origin API. The build embeds assets so the reviewer can run offline. Local Node adapts SQLite to the D1 statement interface. The service creates one drafts table on first request.
+
+Each row stores owner, title, Quill Delta operations, a small JSON map of grants, revision and update time. Three fixed users make the map practical. At scale, move grants to indexed rows. The browser decodes TXT as plain text. The API restricts accepted formatting and checks document access on reads and writes.
+
+The actor header simulates identity. Authorization is enforced for that selected identity, but impersonation is intentional in this sandbox. Require verified sessions before real use.
+
+Content and grant changes both increment the revision. A conditional update prevents a stale edit from silently replacing newer content or bypassing revocation. A conflict preserves the local draft for copying. There is no live synchronization or offline queue. Wait for Saved before closing.

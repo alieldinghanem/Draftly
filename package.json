@@ -9,6 +9,8 @@
     "validate": "node scripts/validate-artifact.mjs"
   },
   "dependencies": {
+    "docx": "^9.23.0",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "4.10.38"
   }
 }

@@ -371,12 +371,15 @@
       <div class="hero">
         <small>TEAM WORKSPACE</small>
         <h1 id="greeting"></h1>
-        <p>Import text from a PDF or start a new draft.</p>
+        <p>Start a draft or import Word, PDF or plain text.</p>
         <button class="primary" id="create">＋ New document</button>
-        <button id="upload">↑ Import PDF / TXT</button
-        ><input type="file" hidden id="file" accept=".pdf,.txt" /><br /><small
-          >PDF text only · 5 MB / 30 pages · TXT up to 40 KB</small
-        >
+        <button id="upload">↑ Import file</button
+        ><input
+          type="file"
+          hidden
+          id="file"
+          accept=".pdf,.txt,.docx"
+        /><br /><small>DOCX 2 MB · PDF text 5 MB / 30 pages · TXT 40 KB</small>
       </div>
       <nav>
         <button id="mine">My documents</button
@@ -402,6 +405,7 @@
       <div id="tools">
         <button id="undo">↶ Undo</button><button id="redo">↷ Redo</button
         ><button class="push primary" id="pdf">Save as PDF</button
+        ><button id="word">Export Word</button
         ><button id="download">Export TXT</button>
       </div>
       <h1 id="printTitle" hidden></h1>
@@ -450,6 +454,85 @@
     on("pdf", () => {
       printTitle();
       window.print();
+    });
+    on("word", async () => {
+      const btn = $("word");
+      btn.disabled = true;
+      try {
+        const {
+          Document,
+          Paragraph,
+          TextRun,
+          Packer,
+          HeadingLevel,
+          LevelFormat,
+        } = await import("/docx.mjs");
+        const children = [];
+        let runs = [];
+        for (const op of q.getContents().ops) {
+          const a = op.attributes || {};
+          const parts = op.insert.split("\n");
+          parts.forEach((text, i) => {
+            if (i) {
+              children.push(
+                new Paragraph({
+                  children: runs,
+                  heading:
+                    a.header === 1
+                      ? HeadingLevel.HEADING_1
+                      : a.header === 2
+                        ? HeadingLevel.HEADING_2
+                        : undefined,
+                  bullet: a.list === "bullet" ? { level: 0 } : undefined,
+                  numbering:
+                    a.list === "ordered"
+                      ? { reference: "numbers", level: 0 }
+                      : undefined,
+                }),
+              );
+              runs = [];
+            }
+            if (text)
+              runs.push(
+                new TextRun({
+                  text,
+                  bold: a.bold,
+                  italics: a.italic,
+                  underline: a.underline ? {} : undefined,
+                }),
+              );
+          });
+        }
+        const doc = new Document({
+          creator: "Draftly",
+          title: payload().title,
+          numbering: {
+            config: [
+              {
+                reference: "numbers",
+                levels: [
+                  {
+                    level: 0,
+                    format: LevelFormat.DECIMAL,
+                    text: "%1.",
+                    style: {
+                      paragraph: { indent: { left: 720, hanging: 360 } },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          sections: [{ children }],
+        });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await Packer.toBlob(doc));
+        link.download = payload().title.replace(/[\\/:*?"<>|]/g, "_") + ".docx";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } finally {
+        btn.disabled = false;
+      }
     });
     on("download", () => {
       const link = document.createElement("a");
@@ -669,6 +752,84 @@
       const f = e.target.files[0];
       e.target.value = "";
       if (!f) return;
+      if (/\.docx$/i.test(f.name)) {
+        if (!f.size || f.size > 2000000)
+          return warn("Choose a Word .docx file up to 2 MB.");
+        $("home").inert = true;
+        warn("Reading Word document…");
+        const ops = [];
+        try {
+          await import("/mammoth.js");
+          const result = await window.mammoth.convertToHtml(
+            { arrayBuffer: await f.arrayBuffer() },
+            {
+              externalFileAccess: false,
+              includeEmbeddedStyleMap: false,
+              styleMap: ["u => u"],
+              convertImage: window.mammoth.images.imgElement(() =>
+                Promise.resolve({ src: "" }),
+              ),
+            },
+          );
+          const template = document.createElement("template");
+          template.innerHTML = result.value;
+          function walk(node, attrs = {}) {
+            if (node.nodeType === 3) {
+              if (node.data) ops.push({ insert: node.data, attributes: attrs });
+              return;
+            }
+            const tag = node.tagName;
+            if (["SCRIPT", "STYLE", "IMG", "IFRAME", "OBJECT"].includes(tag))
+              return;
+            const key = {
+              STRONG: "bold",
+              B: "bold",
+              I: "italic",
+              EM: "italic",
+              U: "underline",
+            }[tag];
+            for (const c of node.childNodes)
+              walk(c, key ? { ...attrs, [key]: true } : attrs);
+            if (
+              ["P", "BR", "H1", "H2", "H3", "H4", "H5", "H6", "LI"].includes(
+                tag,
+              ) &&
+              !(tag === "P" && node.closest("li"))
+            )
+              ops.push({
+                insert: "\n",
+                attributes:
+                  tag === "LI"
+                    ? {
+                        list:
+                          node.parentElement.tagName === "OL"
+                            ? "ordered"
+                            : "bullet",
+                      }
+                    : tag.startsWith("H")
+                      ? { header: tag === "H1" ? 1 : 2 }
+                      : {},
+              });
+          }
+          walk(template.content);
+          if (!ops.some((o) => o.insert.trim()))
+            return warn("No readable text in this Word file.");
+          if (JSON.stringify(ops).length > 90000)
+            return warn("Document too long. Import a shorter section.");
+        } catch (e) {
+          console.error(e);
+          return warn(
+            "Cannot read this file. Choose an unlocked Word .docx document.",
+          );
+        } finally {
+          $("home").inert = false;
+        }
+        warn("");
+        return create({
+          title: f.name.slice(0, -5).slice(0, 120) || "Word import",
+          ops,
+        });
+      }
       if (/\.pdf$/i.test(f.name)) {
         if (!f.size || f.size > 5000000)
           return warn("Choose a nonempty PDF up to 5 MB.");
@@ -725,7 +886,7 @@
         return;
       }
       if (!/\.txt$/i.test(f.name) || f.size > 40000)
-        return warn("Select PDF (5 MB) or TXT (40 KB).");
+        return warn("Select DOCX (2 MB), PDF (5 MB) or TXT (40 KB).");
       let s;
       try {
         s = new TextDecoder("utf8", { fatal: true }).decode(

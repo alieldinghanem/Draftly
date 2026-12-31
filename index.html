@@ -358,18 +358,13 @@
   </style>
   <header>
     <strong><i>D</i>Draftly</strong
-    ><small class="push">Demo workspace · Use sample data only</small
-    ><select id="actor" aria-label="Demo user">
-      <option>Ali</option>
-      <option>Sarah</option>
-      <option>Omar</option>
-    </select>
+    ><small class="push">Private workspace · This browser only</small>
   </header>
   <main>
     <div id="warning" role="alert"></div>
     <section id="home">
       <div class="hero">
-        <small>TEAM WORKSPACE</small>
+        <small>WORKSPACE</small>
         <h1 id="greeting"></h1>
         <p>Start a draft or import Word, PDF or plain text.</p>
         <button class="primary" id="create">＋ New document</button>
@@ -418,10 +413,17 @@
     </section>
   </main>
   <dialog id="modal">
-    <h2>Manage access</h2>
-    <p>Changes apply immediately.</p>
-    <div id="people"></div>
+    <h2>Share document</h2>
+    <label for="access">General access</label>
+    <select id="access" style="width: 100%; margin: 12px 0">
+      <option value="Restricted">Restricted · Only me</option>
+      <option value="Viewer">Anyone with the link · Viewer</option>
+      <option value="Editor">Anyone with the link · Editor</option>
+    </select>
+    <p id="hint"></p>
+    <input readonly id="link" aria-label="Sharing link" style="width: 100%" />
     <p role="status" id="feedback"></p>
+    <button id="copy" class="primary">Copy link</button>
     <button id="done">Done</button>
   </dialog>
   <script src="/quill.js"></script>
@@ -555,12 +557,17 @@
       blocked = false;
     const warn = (m) => ($("warning").textContent = m);
     window.onunhandledrejection = (e) => warn(e.reason.message);
+    const links = () => JSON.parse(localStorage.draftlyLinks || "{}");
     async function api(op, data = {}) {
+      if (!op) {
+        op = "list";
+        data = { keys: Object.values(links()) };
+      }
+      if (op === "save") data.token = d.token;
       const r = await fetch("/api", {
         signal: AbortSignal.timeout(15000),
         method: op ? "POST" : "GET",
         headers: {
-          actor: $("actor").value,
           "X-Workspace":
             localStorage.draftlySpace ||
             (localStorage.draftlySpace = crypto.randomUUID()),
@@ -593,11 +600,7 @@
         el.innerHTML = "<span class=icon>▤</span><b></b><small></small>";
         el.querySelector("b").textContent = a.title;
         el.lastChild.textContent =
-          a.role +
-          " · " +
-          a.owner +
-          " · " +
-          new Date(a.updated).toLocaleString();
+          a.role + " · " + new Date(a.updated).toLocaleString();
         el.onclick = () => openDoc(a.id);
         rows.append(el);
       }
@@ -614,20 +617,19 @@
       dirty = false;
       blocked = false;
       warn("");
-      $("actor").disabled = false;
+
       $("home").hidden = false;
       $("edit").hidden = true;
-      $("greeting").textContent = "Welcome, " + $("actor").value;
+      $("greeting").textContent = "My workspace";
       $("search").value = "";
       docs = [];
       render();
       $("rows").textContent = "Loading documents…";
-      const user = $("actor").value;
+
       let list;
       try {
         list = await api();
       } catch (e) {
-        if (user !== $("actor").value) return;
         warn(e.message);
         const retry = document.createElement("button");
         retry.textContent = "Retry loading documents";
@@ -635,20 +637,24 @@
         $("rows").replaceChildren(retry);
         return;
       }
-      if (user === $("actor").value) {
+      {
         docs = list;
         render();
       }
     }
-    async function openDoc(id) {
-      const ownerAtOpen = $("actor").value;
-      const x = await api("open", { id });
-      if (ownerAtOpen !== $("actor").value) return;
+    async function openDoc(id, token = links()[id]) {
+      const x = await api("open", { id, token });
+      if (x.role !== "Owner") {
+        const map = links();
+        map[id] = token;
+        localStorage.draftlyLinks = JSON.stringify(map);
+        x.token = token;
+        shared = true;
+      }
       d = x;
       warn("");
       dirty = false;
       blocked = false;
-      $("actor").disabled = true;
       $("home").hidden = true;
       $("edit").hidden = false;
       $("title").value = x.title;
@@ -661,7 +667,7 @@
       $("save").hidden = view;
       document.querySelector(".ql-toolbar").hidden = view;
       $("share").hidden = $("remove").hidden = x.role !== "Owner";
-      $("info").textContent = x.owner + " · " + x.role + " ·";
+      $("info").textContent = x.role + " ·";
       $("status").textContent = view ? "Read only" : "Saved";
       count();
     }
@@ -735,7 +741,7 @@
     };
     async function create(data) {
       if ($("create").disabled) return;
-      $("create").disabled = $("upload").disabled = $("actor").disabled = true;
+      $("create").disabled = $("upload").disabled = true;
       try {
         const x = await api("create", data);
         shared = false;
@@ -743,7 +749,6 @@
         $("title").select();
       } finally {
         $("create").disabled = $("upload").disabled = false;
-        $("actor").disabled = !!d;
       }
     }
     on("create", () => create({ title: "Untitled", ops: [{ insert: "\n" }] }));
@@ -902,48 +907,55 @@
         ops: [{ insert: s.replace(/\r\n?/g, "\n") + "\n" }],
       });
     };
+    function syncShare() {
+      const { role, token } = d.acl;
+      $("access").value = role || "Restricted";
+      $("link").hidden = $("copy").hidden = !token;
+      $("link").value = token
+        ? location.origin + location.pathname + "#doc=" + d.id + "." + token
+        : "";
+      $("hint").textContent = !token
+        ? "Only this browser profile can open the document. Restricting access invalidates previous links."
+        : role === "Viewer"
+          ? "Anyone with this link can read and download a copy."
+          : "Anyone with this link can edit and rename. Only you can manage access or delete.";
+    }
     on("share", async () => {
       if (!(await save()) || blocked) return;
       $("feedback").textContent = "";
-      $("people").replaceChildren();
-      for (const target of ["Ali", "Sarah", "Omar"].filter(
-        (n) => n !== d.owner,
-      )) {
-        const label = document.createElement("label");
-        label.className = "row";
-        label.textContent = target;
-        const select = document.createElement("select");
-        select.innerHTML =
-          '<option value="">No access</option><option>Viewer</option><option>Editor</option>';
-        select.value = d.acl[target] || "";
-        select.onchange = async () => {
-          const role = select.value || null;
-          $("people").inert = true;
-          $("done").disabled = true;
-          try {
-            const x = await api("share", {
-              id: d.id,
-              target,
-              role,
-              version: d.version,
-            });
-            d.version = x.version;
-            d.acl[target] = role;
-            $("feedback").textContent = role
-              ? target + " now has " + role.toLowerCase() + " access."
-              : "Access removed for " + target + ".";
-          } catch (e) {
-            $("modal").close();
-            problem(e);
-          } finally {
-            $("people").inert = false;
-            $("done").disabled = false;
-          }
-        };
-        label.append(select);
-        $("people").append(label);
-      }
+      syncShare();
       $("modal").showModal();
+    });
+    $("access").onchange = async () => {
+      const role = $("access").value;
+      $("done").disabled = $("access").disabled = $("copy").disabled = true;
+      $("feedback").textContent = "Updating…";
+      try {
+        const x = await api("share", { id: d.id, version: d.version, role });
+        d.version = x.version;
+        d.acl = x.acl;
+        $("feedback").textContent =
+          role === "Restricted"
+            ? "Previous links disabled."
+            : "Access updated.";
+      } catch (e) {
+        $("feedback").textContent =
+          e.code === 409
+            ? "Document changed. Reopen it before changing access."
+            : e.message;
+      } finally {
+        syncShare();
+        $("done").disabled = $("access").disabled = $("copy").disabled = false;
+      }
+    };
+    on("copy", async () => {
+      try {
+        await navigator.clipboard.writeText($("link").value);
+        $("feedback").textContent = "Link copied.";
+      } catch {
+        $("link").select();
+        $("feedback").textContent = "Select and copy the link above.";
+      }
     });
     on("done", () => $("modal").close());
     on("remove", async () => {
@@ -962,8 +974,25 @@
       shared = true;
       render();
     });
-    $("actor").onchange = home;
+
     $("search").oninput = render;
-    home();
+    async function start() {
+      const m = location.hash.match(/^#doc=([a-f0-9-]{36})[.]([a-f0-9-]{36})$/);
+      if (!m) return home();
+      history.replaceState(null, "", location.pathname);
+      try {
+        await openDoc(m[1], m[2]);
+      } catch (e) {
+        await home();
+        warn(e.message);
+      }
+    }
+    window.addEventListener("hashchange", async () => {
+      if (location.hash.startsWith("#doc=")) {
+        if (d && !(await save())) return;
+        await start();
+      }
+    });
+    start();
   </script>
 </html>

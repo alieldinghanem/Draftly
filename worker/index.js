@@ -1,4 +1,3 @@
-const users = ["Ali", "Sarah", "Omar"];
 const json = (data, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 const fail = (message, status = 400) => json({ message }, status);
@@ -45,32 +44,12 @@ export default {
     const space = req.headers.get("X-Workspace");
     if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(space))
       return fail("Reload to start your private demo.", 401);
-    const user = req.headers.get("actor");
-    if (!users.includes(user)) return fail("Choose a demo account", 401);
     try {
       const sql = (s, ...p) =>
         p.length ? DB.prepare(s).bind(...p) : DB.prepare(s);
       await sql(
         "CREATE TABLE IF NOT EXISTS workspace_docs(id TEXT PRIMARY KEY, space TEXT NOT NULL, owner TEXT,title TEXT,body TEXT,acl TEXT,version INTEGER,updated INTEGER)",
       ).run();
-      const rights =
-        "CASE WHEN owner=? THEN 'Owner' ELSE json_extract(acl,?) END";
-      const args = [user, "$." + user];
-      if (req.method === "GET")
-        return json(
-          (
-            await sql(
-              "SELECT id,title,owner,updated," +
-                rights +
-                " AS role FROM workspace_docs WHERE space=? AND " +
-                rights +
-                " IS NOT NULL ORDER BY updated DESC",
-              ...args,
-              space,
-              ...args,
-            ).all()
-          ).results,
-        );
       if (
         req.method !== "POST" ||
         !req.headers.get("content-type")?.startsWith("application/json")
@@ -84,7 +63,22 @@ export default {
       } catch {
         return fail("Invalid JSON");
       }
-      const { op, id, ops, title, version, target, role } = b || {};
+      const { op, id, ops, title, version, token, role } = b || {};
+      if (op === "list") {
+        const keys = Array.isArray(b.keys)
+          ? b.keys.filter((x) => typeof x === "string").slice(-200)
+          : [];
+        return json(
+          (
+            await sql(
+              `SELECT id,title,updated,CASE WHEN space=? THEN 'Owner' ELSE json_extract(acl,'$.role') END AS role FROM workspace_docs WHERE space=? OR json_extract(acl,'$.token') IN (SELECT value FROM json_each(?)) ORDER BY updated DESC`,
+              space,
+              space,
+              JSON.stringify(keys),
+            ).all()
+          ).results,
+        );
+      }
       const body = JSON.stringify(ops);
       if (
         ["create", "save"].includes(op) &&
@@ -103,7 +97,7 @@ export default {
           "INSERT INTO workspace_docs VALUES(?,?,?,?,?,'{}',1,?)",
           key,
           space,
-          user,
+          "Owner",
           title.trim(),
           body,
           Date.now(),
@@ -112,32 +106,42 @@ export default {
       }
       if (typeof id !== "string") return fail("Missing ID");
       const doc = await sql(
-        "SELECT *," +
-          rights +
-          " AS role FROM workspace_docs WHERE space=? AND id=?",
-        ...args,
-        space,
+        "SELECT * FROM workspace_docs WHERE id=?",
         id,
       ).first();
-      if (!doc?.role) return fail("No access. Return to workspace.", 403);
+      const acl = JSON.parse(doc?.acl || "{}");
+      const owner = doc?.space === space;
+      if (
+        !doc ||
+        (!owner &&
+          !(
+            typeof token === "string" &&
+            token &&
+            acl.token === token &&
+            ["Viewer", "Editor"].includes(acl.role)
+          ))
+      )
+        return fail("This link is invalid or access was removed.", 403);
+      doc.role = owner ? "Owner" : acl.role;
       delete doc.space;
+      delete doc.owner;
       if (op === "open")
         return json({
           ...doc,
           body: JSON.parse(doc.body),
-          acl: doc.role === "Owner" ? JSON.parse(doc.acl) : {},
+          acl: owner && acl.token ? acl : {},
         });
       let query;
       if (
         op === "share" &&
-        doc.role === "Owner" &&
-        users.includes(target) &&
-        target !== user &&
-        ["Viewer", "Editor", null].includes(role)
+        owner &&
+        ["Restricted", "Viewer", "Editor"].includes(role)
       ) {
-        const acl = JSON.parse(doc.acl);
-        if (role) acl[target] = role;
-        else delete acl[target];
+        const acl =
+          role === "Restricted"
+            ? {}
+            : { role, token: JSON.parse(doc.acl).token || crypto.randomUUID() };
+        doc.changed = acl;
         query = sql(
           "UPDATE workspace_docs SET acl=?,version=version+1 WHERE id=? AND version=?",
           JSON.stringify(acl),
@@ -162,7 +166,7 @@ export default {
       else return fail("Permission denied", 403);
       if (version !== doc.version || !(await query.run()).meta.changes)
         return fail("A newer revision exists. Your edits are still here.", 409);
-      return json({ version: version + 1 });
+      return json({ version: version + 1, acl: doc.changed });
     } catch (e) {
       console.error(e.message);
       return fail("Storage unavailable. Try again.", 500);

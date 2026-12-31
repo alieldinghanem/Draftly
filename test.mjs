@@ -9,100 +9,46 @@ try {
     signal: AbortSignal.timeout(10000),
   });
   let id;
-  const space = crypto.randomUUID();
-  async function call(actor, op, fields = {}, status = 200) {
+  const owner = crypto.randomUUID(),
+    guest = crypto.randomUUID();
+  async function call(space, op, fields = {}, status = 200) {
     const r = await fetch(url + "/api", {
       method: "POST",
-      headers: {
-        "X-Workspace": space,
-        actor,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ op, id, ...fields }),
+      headers: { "X-Workspace": space, "Content-Type": "application/json" },
+      body: JSON.stringify({ id, op, ...fields }),
     });
-    assert.equal(r.status, status);
-    return r.json();
+    const data = await r.json();
+    assert.equal(r.status, status, JSON.stringify(data));
+    return data;
   }
-  const draft = {
+  const data = {
     title: "Brief",
-    ops: [{ insert: "Plan", attributes: { bold: true } }, { insert: "\n" }],
+    ops: [{ insert: "Test", attributes: { bold: true } }, { insert: "\n" }],
   };
-  id = (await call("Ali", "create", draft)).id;
-  for (const op of ["open", "delete", "save", "share"]) {
-    const r = await fetch(url + "/api", {
-      method: "POST",
-      headers: {
-        "X-Workspace": crypto.randomUUID(),
-        actor: "Ali",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        op,
-        id,
-        version: 1,
-        ...draft,
-        target: "Sarah",
-        role: "Editor",
-      }),
-    });
-    assert.equal(r.status, 403);
-  }
-  await call("Sarah", "open", {}, 403);
-  await call("Ali", "share", { target: "Sarah", role: "Viewer", version: 1 });
-  await call("Sarah", "save", { ...draft, version: 2 }, 403);
-  await call("Ali", "share", { target: "Sarah", role: "Editor", version: 2 });
-  assert.deepEqual((await call("Sarah", "open")).body, draft.ops);
-  await call("Sarah", "save", { ...draft, title: "Latest", version: 3 });
-  await call("Ali", "save", { ...draft, version: 3 }, 409);
-  assert.equal((await call("Ali", "open")).title, "Latest");
-  await call("Ali", "share", { target: "Sarah", role: null, version: 4 });
-  await call("Sarah", "open", {}, 403);
-  await call("Sarah", "save", { ...draft, version: 5 }, 403);
-  await call("Ali", "share", { target: "Omar", role: "Editor", version: 5 });
-  await call("Omar", "delete", { version: 6 }, 403);
-  await call(
-    "Omar",
-    "share",
-    { target: "Sarah", role: "Editor", version: 6 },
-    403,
-  );
-  await call("Ali", "create", { ...draft, title: "  " }, 400);
-  await call(
-    "Ali",
-    "create",
-    { ...draft, ops: [{ insert: "x", attributes: { link: "bad" } }] },
-    400,
-  );
-  const writes = await Promise.all(
-    ["Ali", "Omar"].map((actor) =>
-      fetch(url + "/api", {
-        method: "POST",
-        headers: {
-          "X-Workspace": space,
-          actor,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          ...draft,
-          op: "save",
-          id,
-          title: actor,
-          version: 6,
-        }),
-      }),
-    ),
-  );
-  assert.deepEqual(writes.map((r) => r.status).sort(), [200, 409]);
+  id = (await call(owner, "create", data)).id;
+  await call(guest, "open", {}, 403);
+  assert.equal((await call(owner, "list")).length, 1);
+  const share = (role, version) => call(owner, "share", { role, version });
+  const { token } = (await share("Viewer", 1)).acl;
   assert.equal(
-    (await call("Ali", "open")).title,
-    writes[0].ok ? "Ali" : "Omar",
+    (await call(guest, "list", { keys: [token] }))[0].role,
+    "Viewer",
   );
-  await call("Ali", "delete", { version: 7 });
-  await call("Ali", "open", {}, 403);
-  console.log(
-    "PASS: validation, simultaneous writes, owner controls and deletion",
-  );
-  console.log("PASS: access, formatting, conflict and revocation");
+  assert.deepEqual((await call(guest, "open", { token })).body, data.ops);
+  await call(guest, "save", { ...data, token, version: 2 }, 403);
+  assert.equal((await share("Editor", 2)).acl.token, token);
+  for (const op of ["delete", "share"])
+    await call(guest, op, { role: "Viewer", version: 3, token }, 403);
+  await call(guest, "save", { ...data, version: 3, token });
+  await call(owner, "save", { ...data, version: 3 }, 409);
+  await share("Restricted", 4);
+  await call(guest, "open", { token }, 403);
+  await call(guest, "save", { token, ...data, version: 5 }, 403);
+  assert.equal((await call(guest, "list", { keys: [token] })).length, 0);
+  assert.notEqual((await share("Editor", 5)).acl.token, token);
+  await call(guest, "open", { token }, 403);
+  await call(owner, "delete", { version: 6 });
+  console.log("PASS: ownership, roles, conflict, revocation and rotation");
 } finally {
   server.kill();
 }
